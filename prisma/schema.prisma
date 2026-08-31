@@ -1,0 +1,77 @@
+// GradLaunch database schema
+// Postgres (e.g. Supabase's free tier) — set DATABASE_URL to your
+// connection string. For quick local hacking without a Postgres instance,
+// you can temporarily switch provider back to "sqlite", but production
+// should stay on Postgres.
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Company {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  slug        String   @unique
+  logoUrl     String?
+  website     String?
+  createdAt   DateTime @default(now())
+
+  jobs        Job[]
+  reviews     Review[]
+
+  // Denormalized rating fields, recomputed whenever a review is added —
+  // avoids an expensive AVG() query on every page load.
+  avgRating   Float    @default(0)
+  reviewCount Int      @default(0)
+}
+
+model Job {
+  id             String   @id @default(cuid())
+  externalId     String   // id from the source API ("employer" + cuid for direct posts)
+  source         String   // "greenhouse" | "adzuna" | "usajobs" | "employer"
+  title          String
+  description    String
+  location       String?
+  remote         Boolean  @default(false)
+  applyUrl       String
+  salaryMin      Int?
+  salaryMax      Int?
+  postedAt       DateTime?
+  entryLevel     Boolean  @default(true) // filtered for at ingest time
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Employer-paid posting fields
+  paid            Boolean   @default(false) // true once Stripe payment is confirmed
+  featured        Boolean   @default(false) // "featured" tier — pinned + highlighted
+  status          String    @default("live") // "pending_payment" | "live" | "expired"
+  expiresAt       DateTime?
+  stripeSessionId String?   @unique
+  contactEmail    String?   // employer's email, for renewal reminders / receipts
+
+  company        Company  @relation(fields: [companyId], references: [id])
+  companyId      String
+
+  @@unique([source, externalId])
+  @@index([entryLevel, postedAt])
+  @@index([paid, featured, status])
+}
+
+model Review {
+  id          String   @id @default(cuid())
+  rating      Int      // 1-5
+  title       String
+  body        String
+  role        String?  // what role the reviewer held/applied for
+  createdAt   DateTime @default(now())
+
+  company     Company  @relation(fields: [companyId], references: [id])
+  companyId   String
+
+  @@index([companyId])
+}
